@@ -6,7 +6,7 @@ import uuid
 from vector_db import VectorDB
 from embedder import get_embedding, batch_embed
 from scraper import scrape_url, chunk_text
-from config import CHUNK_SIZE, CHUNK_OVERLAP, TOP_K
+from config import CHUNK_SIZE, CHUNK_OVERLAP, TOP_K, VECTOR_SIZE
 
 app = typer.Typer()
 console = Console()
@@ -15,7 +15,7 @@ console = Console()
 def init():
     console.print("[bold blue]🚀 Initializing search engine...[/bold blue]")
     db = VectorDB()
-    db.create_collection(vector_size=1536)
+    db.create_collection(vector_size=VECTOR_SIZE)
 
 @app.command()
 def add(url: str):

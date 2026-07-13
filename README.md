@@ -1,15 +1,37 @@
-# Custom Search Engine
+# Custom Search Engine and Market Basket Analytics
 
-A small Python command-line semantic search engine that can:
+A Python repository containing two independent command-line workflows:
 
-1. scrape a webpage,
-2. extract readable text,
-3. split the text into smaller chunks,
-4. generate OpenAI embedding vectors for those chunks,
-5. store the vectors and metadata in Qdrant,
-6. run semantic search over the indexed content.
+1. **Semantic webpage search** — scrape a URL, split its text into chunks, generate OpenAI embeddings, store them in Qdrant, and retrieve semantically similar passages.
+2. **Market basket analysis** — read ragged grocery transaction CSV data, one-hot encode each transaction, mine frequent itemsets with Apriori, generate association rules, and export reusable CSV/JSON reports.
 
-The project is currently a local CLI-based Retrieval/Search foundation. It does **not yet generate final natural-language answers** from search results, although `LLM_MODEL` is already defined in `config.py` and can be used later for a RAG-style answer endpoint.
+The semantic-search workflow requires an OpenAI API key and Qdrant. The market-basket workflow is local and does not use OpenAI or Qdrant.
+
+---
+
+## Features
+
+### Semantic search
+
+- Downloads and cleans webpage HTML.
+- Splits page text into overlapping chunks.
+- Creates embeddings with `text-embedding-3-small`.
+- Stores chunk vectors and metadata in Qdrant.
+- Searches indexed chunks with cosine similarity.
+- Prints title, source URL, score, and matched text.
+
+### Market basket analysis
+
+- Supports ragged CSV rows with different transaction lengths.
+- Removes empty fields and duplicate items inside one transaction.
+- Uses `TransactionEncoder` to build a boolean one-hot matrix.
+- Uses Apriori to identify frequent itemsets.
+- Produces top-selling single items.
+- Produces multi-item itemsets and frequent pairs.
+- Builds association rules ranked by confidence.
+- Filters positive-association rules by lift.
+- Exports analysis tables to CSV and summary metadata to JSON.
+- Includes a small sample dataset and automated tests.
 
 ---
 
@@ -17,175 +39,312 @@ The project is currently a local CLI-based Retrieval/Search foundation. It does 
 
 ```text
 custom-search-engine/
+├── .env.example
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 ├── .gitignore
-├── config.py          # Environment/config constants: OpenAI key, Qdrant URL, models, chunk settings
-├── scraper.py         # Webpage downloader, HTML cleaner, text extraction, chunking
-├── embedder.py        # OpenAI embedding client wrapper
-├── vector_db.py       # Qdrant collection, upsert, search, and stats wrapper
-├── main.py            # Typer CLI entrypoint: init, add, search, stats
-└── requirements.txt   # Python dependencies; currently encoded as UTF-16 LE
+├── CHANGELOG.md
+├── README.md
+├── VALIDATION.md
+├── config.py
+├── docker-compose.yml
+├── embedder.py
+├── examples/
+│   └── groceries_sample.csv
+├── main.py
+├── market_basket_analysis.py
+├── requirements-dev.txt
+├── requirements.txt
+├── scraper.py
+├── tests/
+│   ├── conftest.py
+│   └── test_market_basket_analysis.py
+└── vector_db.py
 ```
+
+### File responsibilities
+
+| File | Responsibility |
+|---|---|
+| `main.py` | Typer CLI for semantic search: `init`, `add`, `search`, and `stats` |
+| `config.py` | Loads environment variables and search configuration |
+| `scraper.py` | Downloads webpages, removes unwanted HTML, extracts text, and chunks it |
+| `embedder.py` | Calls the OpenAI embeddings API for one text or a batch |
+| `vector_db.py` | Creates, writes to, queries, and inspects the Qdrant collection |
+| `market_basket_analysis.py` | Standalone Apriori and association-rule analysis CLI |
+| `examples/groceries_sample.csv` | Small local dataset for a functional smoke test |
+| `tests/test_market_basket_analysis.py` | Input-cleaning and configuration-validation tests |
+| `docker-compose.yml` | Local Qdrant service definition |
+| `CHANGELOG.md` | Summary of repository additions and changes |
+| `VALIDATION.md` | Exact compile, test, and smoke-test results |
+| `.github/workflows/ci.yml` | GitHub Actions compile and test workflow |
 
 ---
 
-## High-Level Architecture
+# Combined Architecture
 
 ```text
-                         ┌──────────────────────────┐
-                         │        User / CLI         │
-                         │ python main.py <command>  │
-                         └────────────┬─────────────┘
-                                      │
-                                      ▼
-                         ┌──────────────────────────┐
-                         │          main.py          │
-                         │ Typer command dispatcher  │
-                         └──────┬─────────┬─────────┘
-                                │         │
-            add <url> path ─────┘         └──── search <query> path
-                                │                   │
-                                ▼                   ▼
-                    ┌──────────────────┐   ┌──────────────────┐
-                    │    scraper.py     │   │   embedder.py     │
-                    │ scrape_url()      │   │ get_embedding()   │
-                    │ chunk_text()      │   │ OpenAI Embedding  │
-                    └────────┬─────────┘   └────────┬─────────┘
-                             │                      │
-                             ▼                      ▼
-                    ┌──────────────────┐   ┌──────────────────┐
-                    │   embedder.py     │   │   vector_db.py    │
-                    │ batch_embed()     │   │ search()          │
-                    │ OpenAI Embedding  │   │ Qdrant similarity │
-                    └────────┬─────────┘   └────────┬─────────┘
-                             │                      │
-                             ▼                      ▼
-                    ┌──────────────────────────────────────────┐
-                    │                Qdrant                    │
-                    │ Collection: documents                    │
-                    │ Vector: 1536-dim cosine similarity       │
-                    │ Payload: text, url, title, chunk_index   │
-                    └──────────────────────────────────────────┘
+                                  ┌─────────────────────────┐
+                                  │      Repository User     │
+                                  └────────────┬────────────┘
+                                               │
+                       ┌───────────────────────┴───────────────────────┐
+                       │                                               │
+                       ▼                                               ▼
+        ┌──────────────────────────────┐              ┌──────────────────────────────┐
+        │ Semantic Search CLI          │              │ Market Basket CLI            │
+        │ python main.py <command>     │              │ python market_basket_...py   │
+        └──────────────┬───────────────┘              └──────────────┬───────────────┘
+                       │                                               │
+             ┌─────────┴─────────┐                                     ▼
+             │                   │                        ┌──────────────────────────┐
+             ▼                   ▼                        │ Ragged transaction CSV   │
+   ┌──────────────────┐  ┌──────────────────┐             │ one row = one basket     │
+   │ Index URL path   │  │ Search query path│             └────────────┬─────────────┘
+   └────────┬─────────┘  └────────┬─────────┘                          │
+            │                     │                                    ▼
+            ▼                     ▼                        ┌──────────────────────────┐
+   ┌──────────────────┐  ┌──────────────────┐             │ load_transactions()      │
+   │ scraper.py       │  │ embedder.py      │             │ clean / deduplicate      │
+   │ HTML → clean text│  │ query → embedding│             └────────────┬─────────────┘
+   └────────┬─────────┘  └────────┬─────────┘                          │
+            │                     │                                    ▼
+            ▼                     │                        ┌──────────────────────────┐
+   ┌──────────────────┐           │                        │ TransactionEncoder       │
+   │ chunk_text()     │           │                        │ boolean one-hot matrix   │
+   │ overlapping text │           │                        └────────────┬─────────────┘
+   └────────┬─────────┘           │                                     │
+            │                     │                                     ▼
+            ▼                     │                        ┌──────────────────────────┐
+   ┌──────────────────┐           │                        │ Apriori                  │
+   │ batch_embed()    │           │                        │ frequent itemsets        │
+   │ chunks → vectors │           │                        └────────────┬─────────────┘
+   └────────┬─────────┘           │                                     │
+            │                     │                                     ▼
+            └──────────┬──────────┘                        ┌──────────────────────────┐
+                       ▼                                   │ association_rules()      │
+            ┌──────────────────────┐                       │ confidence / lift / etc. │
+            │ vector_db.py         │                       └────────────┬─────────────┘
+            │ Qdrant client        │                                    │
+            └──────────┬───────────┘                                    ▼
+                       ▼                                   ┌──────────────────────────┐
+            ┌──────────────────────┐                       │ CSV + JSON reports       │
+            │ Qdrant collection    │                       │ terminal summary         │
+            │ vectors + payloads   │                       └──────────────────────────┘
+            └──────────────────────┘
+```
+
+The two branches share the Python environment but do not depend on each other at runtime.
+
+---
+
+# Prerequisites
+
+- Python 3.10 or newer
+- `pip` and `venv`
+- Docker or another Qdrant installation for semantic search
+- An OpenAI API key for semantic search
+- A transaction CSV for market basket analysis
+
+---
+
+# Installation
+
+## 1. Clone the repository
+
+```bash
+git clone <your-github-repository-url>
+cd custom-search-engine
+```
+
+For a downloaded source archive:
+
+```bash
+tar -xzf custom-search-engine-github-ready.tar.gz
+cd custom-search-engine
+```
+
+## 2. Create a virtual environment
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+```
+
+Windows PowerShell:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+```
+
+## 3. Install runtime dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+The repository now stores `requirements.txt` as UTF-8. `pywin32` is protected by a Windows platform marker and will not be installed on Linux or macOS.
+
+## 4. Install development dependencies
+
+```bash
+pip install -r requirements-dev.txt
 ```
 
 ---
 
-## Runtime Data Flow
+# Semantic Web Search
 
-### 1. Initialization Flow
+## Architecture
 
-Command:
+```text
+URL
+ │
+ ▼
+scrape_url()
+ │  requests + BeautifulSoup
+ ▼
+Clean page text
+ │
+ ▼
+chunk_text()
+ │  500-character chunks, 50-character overlap
+ ▼
+Text chunks
+ │
+ ▼
+batch_embed()
+ │  OpenAI text-embedding-3-small
+ ▼
+1536-dimensional vectors
+ │
+ ▼
+VectorDB.upsert()
+ │
+ ▼
+Qdrant collection: documents
+ │
+ ├── vector
+ └── payload
+      ├── text
+      ├── url
+      ├── title
+      └── chunk_index
+```
+
+Search path:
+
+```text
+User query
+  │
+  ▼
+get_embedding(query)
+  │
+  ▼
+Qdrant query_points()
+  │
+  ▼
+Top-K similar chunks
+  │
+  ▼
+Rich terminal output
+```
+
+## Configure environment variables
+
+Copy the example file:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env`:
+
+```dotenv
+OPENAI_API_KEY=replace_with_your_openai_api_key
+QDRANT_URL=http://localhost:6333
+```
+
+Never commit `.env`. It is ignored by Git.
+
+## Start Qdrant
+
+Using Docker Compose:
+
+```bash
+docker compose up -d qdrant
+```
+
+Check the service:
+
+```bash
+docker compose ps
+curl http://localhost:6333/healthz
+```
+
+Stop it later with:
+
+```bash
+docker compose down
+```
+
+## Initialize the vector collection
 
 ```bash
 python main.py init
 ```
 
-Flow:
+> **Warning:** the current implementation calls Qdrant `recreate_collection()`. Running `init` again deletes and recreates the `documents` collection, removing previously indexed points.
 
-```text
-main.py:init()
-  └── VectorDB()
-        └── QdrantClient(url=QDRANT_URL)
-  └── create_collection(vector_size=1536)
-        └── qdrant.recreate_collection(
-              collection_name="documents",
-              vectors_config=VectorParams(size=1536, distance=COSINE)
-            )
-```
-
-Important note: `recreate_collection()` deletes and recreates the collection. Running `init` again can wipe previously indexed vectors.
-
----
-
-### 2. Indexing / Add URL Flow
-
-Command:
+## Add a webpage
 
 ```bash
 python main.py add "https://example.com"
 ```
 
-Flow:
+The command:
 
-```text
-main.py:add(url)
-  └── scrape_url(url)
-        ├── requests.get(url, headers=User-Agent, timeout=10)
-        ├── BeautifulSoup(response.content, "html.parser")
-        ├── remove script/style/nav/footer/header elements
-        └── return {url, title, text}
+1. downloads the page,
+2. strips scripts, styles, navigation, headers, and footers,
+3. extracts visible text,
+4. splits text into overlapping chunks,
+5. creates embeddings in batches,
+6. inserts vector points into Qdrant.
 
-  └── chunk_text(doc["text"], chunk_size=500, overlap=50)
-        └── split extracted page text into overlapping character chunks
-
-  └── batch_embed(chunks)
-        └── OpenAI embeddings.create(input=batch, model="text-embedding-3-small")
-
-  └── build Qdrant PointStruct list
-        └── each point contains:
-              id: UUID string
-              vector: embedding vector
-              payload: {
-                text: chunk,
-                url: original URL,
-                title: page title,
-                chunk_index: chunk number
-              }
-
-  └── VectorDB().upsert(points)
-        └── qdrant.upsert(collection_name="documents", points=points)
-```
-
----
-
-### 3. Semantic Search Flow
-
-Command:
+## Search indexed content
 
 ```bash
-python main.py search "your search query" --k 5
+python main.py search "What is this page about?" --k 5
 ```
 
-Flow:
+Each result prints:
 
-```text
-main.py:search(query, k)
-  └── get_embedding(query)
-        └── OpenAI embeddings.create(input=[query], model="text-embedding-3-small")
+- similarity score,
+- page title,
+- source URL,
+- first 200 characters of the matched chunk.
 
-  └── VectorDB().search(query_embedding, limit=k)
-        └── qdrant.query_points(collection_name="documents", query=query_embedding, limit=k)
+## Show collection statistics
 
-  └── print result cards
-        ├── score
-        ├── title
-        ├── URL
-        └── first 200 characters of matching chunk text
+```bash
+python main.py stats
 ```
 
 ---
 
-## Source Code Walkthrough
+# Semantic Search Source Walkthrough
 
 ## `config.py`
 
-Purpose: central configuration file.
+Loads `.env` and defines:
 
 ```python
-import os
-from dotenv import load_dotenv
-load_dotenv()
-```
-
-Loads variables from a local `.env` file into the Python process.
-
-```python
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
-```
-
-Reads the OpenAI API key and Qdrant URL. If `QDRANT_URL` is missing, the app assumes Qdrant is running locally on port `6333`.
-
-```python
+OPENAI_API_KEY
+QDRANT_URL
 CHUNK_SIZE = 500
 CHUNK_OVERLAP = 50
 TOP_K = 5
@@ -195,713 +354,609 @@ COLLECTION_NAME = "documents"
 VECTOR_SIZE = 1536
 ```
 
-Defines chunking, default result count, embedding model, future LLM model, Qdrant collection name, and vector dimension.
-
-Important implementation details:
-
-- `text-embedding-3-small` produces 1536-dimensional vectors, so `VECTOR_SIZE = 1536` matches the selected embedding model.
-- `LLM_MODEL` is not currently used by the code. It is ready for future RAG answer generation.
-- `print("✅ Config loaded successfully!")` runs every time any module imports `config.py`. This is useful for early testing but noisy for production.
-
-Recommended improvement:
-
-```python
-if __name__ == "__main__":
-    print("✅ Config loaded successfully!")
-```
-
-or move logging to the CLI layer.
-
----
+`LLM_MODEL` is currently reserved for a future Retrieval-Augmented Generation answer stage. The current application retrieves chunks but does not synthesize an answer.
 
 ## `scraper.py`
 
-Purpose: fetch a URL and convert HTML into plain text chunks.
-
 ### `scrape_url(url)`
 
-```python
-headers = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-}
-response = requests.get(url, headers=headers, timeout=10)
-response.raise_for_status()
+- Sends a browser-like user agent.
+- Applies a ten-second request timeout.
+- raises an exception for HTTP error responses.
+- Parses HTML with BeautifulSoup.
+- removes `script`, `style`, `nav`, `footer`, and `header` elements.
+- Returns URL, title, and extracted visible text.
+
+### `chunk_text(text, chunk_size, overlap)`
+
+The current implementation is character-based:
+
+```text
+chunk size = 500 characters
+overlap    = 50 characters
+step       = 450 characters
 ```
 
-Downloads the page using a browser-like user agent. `raise_for_status()` turns HTTP errors such as 404 or 500 into exceptions.
-
-```python
-soup = BeautifulSoup(response.content, 'html.parser')
-```
-
-Parses the HTML document.
-
-```python
-for element in soup(["script", "style", "nav", "footer", "header"]):
-    element.decompose()
-```
-
-Removes page sections that usually contain scripts, styles, menus, headers, and footers.
-
-```python
-text = soup.get_text(separator=' ', strip=True)
-title = soup.title.string if soup.title else "No Title"
-```
-
-Extracts clean visible text and page title.
-
-Return value:
-
-```python
-{
-    "url": url,
-    "title": title,
-    "text": text
-}
-```
-
-### `chunk_text(text, chunk_size=500, overlap=50)`
-
-Splits the text into overlapping character-based chunks.
-
-Current algorithm:
-
-```python
-for i in range(0, len(text), chunk_size - overlap):
-    chunk = text[i:i + chunk_size]
-```
-
-With `chunk_size=500` and `overlap=50`, chunks start every 450 characters. This preserves some repeated context between neighboring chunks.
-
-Important detail: the function creates `words = text.split()` but does not use it. The chunking is currently character-based, not word-based.
-
-Recommended improvement:
-
-- switch to word-based or token-based chunking,
-- avoid cutting words in half,
-- optionally store chunk length and chunk start offset in metadata.
-
----
+Character chunking is simple but may split a word or sentence. Token-aware or sentence-aware chunking is a recommended future improvement.
 
 ## `embedder.py`
 
-Purpose: convert text into embedding vectors using the OpenAI API.
-
-```python
-client = OpenAI(api_key=OPENAI_API_KEY)
-```
-
-Creates the OpenAI client once at import time.
-
 ### `get_embedding(text)`
 
-Used for one query string or a single text chunk.
-
-```python
-text = text.replace("\n", " ")
-response = client.embeddings.create(
-    input=[text],
-    model=EMBEDDING_MODEL
-)
-return response.data[0].embedding
-```
-
-Returns one embedding vector.
+Creates one embedding for a search query.
 
 ### `batch_embed(texts, batch_size=100)`
 
-Used while indexing a document. It sends chunks in batches to reduce API call overhead.
-
-```python
-for i in range(0, len(texts), batch_size):
-    batch = texts[i:i+batch_size]
-    response = client.embeddings.create(input=batch, model=EMBEDDING_MODEL)
-    embeddings.extend([r.embedding for r in response.data])
-```
-
-Returns a list of vectors matching the input chunk list order.
-
-Important implementation details:
-
-- If a batch fails, the function returns `None`, and the caller stops indexing that URL.
-- There is no retry/backoff logic yet.
-- `batch_embed()` does not normalize newlines in each chunk, while `get_embedding()` does.
-- It assumes `OPENAI_API_KEY` is present. A missing API key will fail at runtime.
-
-Recommended improvement:
-
-- validate `OPENAI_API_KEY` during CLI startup,
-- add retry handling for transient API failures,
-- filter empty chunks before sending,
-- log failed batch ranges.
-
----
+Creates embeddings for indexed chunks in batches. The output order matches the input order, allowing the caller to pair each chunk with its vector.
 
 ## `vector_db.py`
 
-Purpose: wrapper around Qdrant operations.
+### `create_collection(vector_size)`
 
-### `VectorDB.__init__()`
-
-```python
-self.client = QdrantClient(url=QDRANT_URL)
-self.collection = COLLECTION_NAME
-```
-
-Connects to Qdrant and stores the target collection name.
-
-### `create_collection(vector_size=1536)`
-
-```python
-self.client.recreate_collection(
-    collection_name=self.collection,
-    vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE)
-)
-```
-
-Creates the `documents` collection with cosine similarity.
-
-Important note: this is destructive because it uses `recreate_collection()`.
+Creates a cosine-similarity Qdrant collection. It currently recreates the collection and is therefore destructive.
 
 ### `upsert(points)`
 
-```python
-self.client.upsert(collection_name=self.collection, points=points)
-```
+Writes `PointStruct` objects containing UUID identifiers, vectors, and payload metadata.
 
-Adds or updates vector points in Qdrant.
+### `search(vector, limit)`
 
-Each point inserted by `main.py add` has this structure:
-
-```python
-PointStruct(
-    id="uuid-string",
-    vector=[...1536 floats...],
-    payload={
-        "text": "chunk text",
-        "url": "source URL",
-        "title": "page title",
-        "chunk_index": 0
-    }
-)
-```
-
-### `search(vector, limit=5)`
-
-```python
-response = self.client.query_points(
-    collection_name=self.collection,
-    query=vector,
-    limit=limit
-)
-return response.points
-```
-
-Queries Qdrant with a query embedding and returns the closest matching points.
+Uses Qdrant `query_points()` to retrieve nearest vectors.
 
 ### `get_stats()`
 
-```python
-info = self.client.get_collection(self.collection)
-return {
-    "name": self.collection,
-    "points": info.points_count,
-    "vector_size": info.config.params.vectors.size
-}
-```
-
-Reads collection metadata and returns basic statistics.
-
-Recommended improvement:
-
-- use non-destructive collection creation by default,
-- support local embedded Qdrant storage for single-machine testing,
-- add health checks before `upsert()` and `search()`,
-- add payload filters by URL/title/domain.
-
----
+Returns collection name, point count, and vector size.
 
 ## `main.py`
 
-Purpose: CLI entrypoint using Typer and Rich.
+Typer commands:
 
-```python
-app = typer.Typer()
-console = Console()
+```text
+init    Create/recreate the Qdrant collection
+add     Scrape and index one URL
+search  Run vector similarity search
+stats   Print collection metadata
 ```
 
-Creates the CLI app and styled terminal console.
+---
 
-### `init` command
+# Market Basket Analysis
 
-```python
-@app.command()
-def init():
-    db = VectorDB()
-    db.create_collection(vector_size=1536)
+The uploaded notebook-style analysis was converted into the standalone file:
+
+```text
+market_basket_analysis.py
 ```
 
-Creates or recreates the Qdrant collection.
+The new implementation keeps the original analytical goals while adding:
 
-### `add` command
+- functions that can be imported by other Python modules,
+- argument validation,
+- file and encoding validation,
+- empty-row and empty-field cleanup,
+- duplicate removal inside each transaction,
+- deterministic sorting,
+- terminal tables,
+- CSV/JSON exports,
+- non-zero error exit codes,
+- unit tests.
 
-```python
-@app.command()
-def add(url: str):
+The full 9,835-transaction groceries dataset referenced by the original notes is not included in this repository. Supply your own `groceries.csv`, or run the bundled small example.
+
+## Market basket architecture
+
+```text
+                         ┌────────────────────────────┐
+                         │      Transaction CSV       │
+                         │ row = one shopping basket  │
+                         └──────────────┬─────────────┘
+                                        │
+                                        ▼
+                         ┌────────────────────────────┐
+                         │ load_transactions()        │
+                         │ - parse ragged rows        │
+                         │ - trim fields              │
+                         │ - remove blanks            │
+                         │ - deduplicate per basket   │
+                         └──────────────┬─────────────┘
+                                        │
+                                        ▼
+                         ┌────────────────────────────┐
+                         │ TransactionEncoder         │
+                         │ list of baskets → boolean  │
+                         │ transaction/item matrix    │
+                         └──────────────┬─────────────┘
+                                        │
+                                        ▼
+                         ┌────────────────────────────┐
+                         │ Apriori                    │
+                         │ minimum support threshold  │
+                         └──────────────┬─────────────┘
+                                        │
+                                        ▼
+                         ┌────────────────────────────┐
+                         │ Frequent itemsets          │
+                         │ support + itemset + length │
+                         └──────────────┬─────────────┘
+                                        │
+             ┌──────────────────────────┼──────────────────────────┐
+             │                          │                          │
+             ▼                          ▼                          ▼
+  ┌──────────────────────┐  ┌──────────────────────┐  ┌────────────────────────┐
+  │ Top single items     │  │ Frequent pairs and  │  │ association_rules()    │
+  │ ranked by support    │  │ multi-item sets     │  │ confidence/lift/etc.   │
+  └──────────┬───────────┘  └──────────┬───────────┘  └────────────┬───────────┘
+             │                          │                           │
+             └──────────────────────────┴──────────────┬────────────┘
+                                                       ▼
+                                        ┌────────────────────────────┐
+                                        │ Rich terminal report       │
+                                        │ CSV tables + summary.json  │
+                                        └────────────────────────────┘
 ```
 
-Indexes one webpage.
+## Transaction CSV format
 
-Steps:
+Each row is one transaction and each column value is an item:
 
-1. scrape URL,
-2. chunk text,
-3. embed chunks,
-4. build Qdrant points,
-5. upsert points.
+```csv
+whole milk,other vegetables,yogurt
+rolls/buns,soda
+whole milk,butter,domestic eggs
+```
 
-Key data creation:
+Rows may have different lengths. Blank fields are ignored:
+
+```csv
+whole milk,yogurt,,
+soda
+other vegetables,root vegetables,whole milk
+```
+
+A quantity-style dataset is not accepted directly. For example, this structure:
+
+```csv
+transaction_id,item,quantity
+1001,whole milk,2
+1001,yogurt,1
+```
+
+must first be grouped so that each transaction becomes one row.
+
+## Run the sample analysis
+
+```bash
+python market_basket_analysis.py examples/groceries_sample.csv \
+  --min-support 0.20 \
+  --multi-item-support 0.20 \
+  --output-dir outputs/sample_market_basket
+```
+
+The sample is intentionally small, so its support threshold is raised to 20 percent.
+
+## Run the original groceries-style analysis
+
+```bash
+python market_basket_analysis.py groceries.csv \
+  --min-support 0.02 \
+  --multi-item-support 0.05 \
+  --min-lift 1.0 \
+  --top-items 5 \
+  --top-rules 10 \
+  --output-dir outputs/groceries
+```
+
+This reproduces the main questions in the supplied analysis:
+
+1. number of transactions and unique items,
+2. top-selling items with minimum support of 2 percent,
+3. multi-item frequent itemsets with support of at least 5 percent,
+4. frequent pairs with support of at least 2 percent,
+5. top ten rules sorted by confidence,
+6. rules with minimum support of 2 percent and lift greater than 1.
+
+## Command reference
+
+```text
+usage: market_basket_analysis.py [-h]
+                                 [--min-support FLOAT]
+                                 [--multi-item-support FLOAT]
+                                 [--min-lift FLOAT]
+                                 [--top-items INTEGER]
+                                 [--top-rules INTEGER]
+                                 [--output-dir PATH]
+                                 [--encoding ENCODING]
+                                 [--delimiter CHARACTER]
+                                 [--export-matrix]
+                                 csv_path
+```
+
+### Options
+
+| Option | Default | Purpose |
+|---|---:|---|
+| `csv_path` | required | Ragged transaction CSV |
+| `--min-support` | `0.02` | Apriori and association-rule support threshold |
+| `--multi-item-support` | `0.05` | Threshold for the multi-item report |
+| `--min-lift` | `1.0` | Keep rules with lift strictly greater than this value |
+| `--top-items` | `5` | Number of single-item rows printed |
+| `--top-rules` | `10` | Number of confidence-ranked rules printed |
+| `--output-dir` | `outputs/market_basket` | Result directory |
+| `--encoding` | `utf-8-sig` | Input file encoding |
+| `--delimiter` | `,` | One-character field delimiter |
+| `--export-matrix` | disabled | Export the potentially large one-hot matrix |
+
+Semicolon-separated input example:
+
+```bash
+python market_basket_analysis.py transactions.csv --delimiter ';'
+```
+
+Latin-1 encoded input example:
+
+```bash
+python market_basket_analysis.py transactions.csv --encoding latin-1
+```
+
+## Generated outputs
+
+A normal run writes:
+
+```text
+outputs/market_basket/
+├── association_rules.csv
+├── frequent_itemsets.csv
+├── frequent_multi_itemsets.csv
+├── frequent_pairs.csv
+├── positive_lift_rules.csv
+├── summary.json
+├── top_rules_by_confidence.csv
+└── top_selling_items.csv
+```
+
+With `--export-matrix`, it also writes:
+
+```text
+transaction_matrix.csv
+```
+
+The matrix can be large: rows equal transactions and columns equal unique items. It is therefore disabled by default.
+
+## Metric definitions
+
+Let:
+
+- `A` be the antecedent itemset,
+- `B` be the consequent itemset,
+- `N` be total transactions.
+
+### Support
+
+How frequently an itemset occurs:
+
+```text
+support(A) = transactions containing A / N
+```
+
+For a rule:
+
+```text
+support(A → B) = support(A ∪ B)
+```
+
+A support of `0.02` means the combined itemset appears in 2 percent of transactions.
+
+### Confidence
+
+How often the consequent appears when the antecedent appears:
+
+```text
+confidence(A → B) = support(A ∪ B) / support(A)
+```
+
+A confidence of `0.51` means that 51 percent of transactions containing `A` also contain `B`.
+
+### Lift
+
+How much more frequently `A` and `B` occur together than expected under independence:
+
+```text
+lift(A → B) = confidence(A → B) / support(B)
+```
+
+Interpretation:
+
+```text
+lift > 1    positive association
+lift = 1    approximately independent
+lift < 1    negative association
+```
+
+Lift does not prove causation. It describes co-occurrence in the analyzed transactions.
+
+### Leverage
+
+Difference between observed co-occurrence and expected co-occurrence under independence:
+
+```text
+leverage(A → B) = support(A ∪ B) - support(A) × support(B)
+```
+
+### Conviction
+
+Compares the observed frequency of an incorrect rule to the expected frequency if antecedent and consequent were independent:
+
+```text
+conviction(A → B) = (1 - support(B)) / (1 - confidence(A → B))
+```
+
+---
+
+# Market Basket Source Walkthrough
+
+## `AnalysisConfig`
+
+Stores support, lift, and report-limit settings. `validate()` prevents invalid thresholds such as negative support or zero top-result counts.
+
+## `load_transactions()`
+
+```text
+CSV file
+  └── csv.reader()
+        ├── strip surrounding whitespace
+        ├── discard empty values
+        ├── discard empty rows
+        └── remove duplicate item names in one basket
+```
+
+The function raises a clear exception for:
+
+- missing files,
+- invalid delimiters,
+- empty datasets,
+- encoding failures.
+
+## `encode_transactions()`
+
+`TransactionEncoder` learns all unique item names and returns a boolean matrix:
+
+```text
+             bread   butter   milk   yogurt
+transaction 1 True    False    True   False
+transaction 2 False   True     True   True
+```
+
+Boolean values are retained rather than converted to integers because the mining algorithm accepts boolean one-hot data directly.
+
+## `mine_frequent_itemsets()`
+
+Calls Apriori with `use_colnames=True`, then adds:
+
+```text
+length = number of items in the itemset
+```
+
+Results are sorted by support descending and length ascending.
+
+## `generate_association_rules()`
+
+Uses frequent itemsets to calculate:
+
+- antecedent support,
+- consequent support,
+- support,
+- confidence,
+- lift,
+- leverage,
+- conviction,
+- additional metrics supplied by the installed `mlxtend` version.
+
+Rules are sorted by confidence, then lift, then support.
+
+## `analyze_transactions()`
+
+Coordinates the complete pipeline and returns an `AnalysisResults` dataclass containing all in-memory tables and summary values.
+
+This makes the module usable from another Python program:
 
 ```python
-PointStruct(
-    id=str(uuid.uuid4()),
-    vector=embedding,
-    payload={
-        'text': chunk,
-        'url': doc['url'],
-        'title': doc['title'],
-        'chunk_index': i
-    }
+from pathlib import Path
+
+from market_basket_analysis import (
+    AnalysisConfig,
+    analyze_transactions,
+    load_transactions,
 )
+
+transactions = load_transactions(Path("groceries.csv"))
+results = analyze_transactions(
+    transactions,
+    AnalysisConfig(min_support=0.02, multi_item_support=0.05),
+)
+
+print(results.summary)
+print(results.top_rules_by_confidence.head(10))
 ```
 
-### `search` command
+## `export_results()`
 
-```python
-@app.command()
-def search(query: str, k: int = TOP_K):
+Converts set-valued columns such as `itemsets`, `antecedents`, and `consequents` into deterministic pipe-separated text before writing CSV files.
+
+Example:
+
+```text
+whole milk | yogurt
 ```
 
-Searches indexed chunks by semantic similarity.
+## `print_report()`
 
-Output fields:
+Prints Rich tables for top items, multi-item sets, pairs, and rules.
 
-- result number,
-- similarity score,
-- page title,
-- page URL,
-- first 200 characters of matching chunk.
+## `main()`
 
-### `stats` command
+Parses arguments, runs analysis, writes outputs, and returns:
 
-```python
-@app.command()
-def stats():
-    info = db.get_stats()
+```text
+0  success
+1  unexpected runtime error
+2  input, dependency, encoding, or validation error
 ```
-
-Displays collection name, number of points, and vector size.
 
 ---
 
-## Installation
+# Validation
 
-## Prerequisites
+## Compile all Python files
 
-- Python 3.10+
-- Docker, if running Qdrant locally
-- OpenAI API key
+```bash
+python -m compileall -q .
+```
 
-## 1. Clone or enter the project
+## Run unit tests
+
+```bash
+pytest -q
+```
+
+## Run market basket smoke test
+
+```bash
+python market_basket_analysis.py examples/groceries_sample.csv \
+  --min-support 0.20 \
+  --multi-item-support 0.20 \
+  --output-dir outputs/smoke
+```
+
+Verify outputs:
+
+```bash
+find outputs/smoke -maxdepth 1 -type f -printf '%f\n' | sort
+cat outputs/smoke/summary.json
+```
+
+## GitHub Actions
+
+The workflow in `.github/workflows/ci.yml` runs on pushes and pull requests. It:
+
+1. checks out the repository,
+2. installs Python 3.11,
+3. installs runtime and test dependencies,
+4. compiles Python source,
+5. runs `pytest`.
+
+---
+
+# Security and Operational Notes
+
+## Secrets
+
+- Keep `OPENAI_API_KEY` only in `.env`, a secret manager, or the runtime environment.
+- Never commit `.env`.
+- Rotate any credential that was accidentally committed.
+
+## Web scraping
+
+Before indexing a website:
+
+- confirm that automated access is permitted,
+- respect robots directives and site terms,
+- avoid high request rates,
+- do not index sensitive or copyrighted material without authorization.
+
+## Qdrant exposure
+
+The sample Compose file publishes Qdrant ports on the host. For shared or production systems:
+
+- bind to a trusted network,
+- enable authentication and TLS,
+- restrict firewall access,
+- back up persistent storage.
+
+## Dataset privacy
+
+Transaction data may reveal customer behavior. Remove personal identifiers before analysis and apply the organization's retention and access-control requirements.
+
+---
+
+# Current Limitations
+
+## Semantic search
+
+- Requires OpenAI embeddings.
+- Indexes one URL per command.
+- Does not crawl links.
+- Uses character-based chunks.
+- Does not deduplicate repeated URL indexing.
+- `init` is destructive.
+- Does not yet generate an LLM answer from retrieved passages.
+- Uses print-and-return error handling rather than structured application errors.
+
+## Market basket analysis
+
+- Assumes binary presence/absence, not purchased quantity.
+- Apriori can become expensive at very low support thresholds or with many unique items.
+- Does not infer transaction identifiers from normalized row-per-item tables.
+- Does not produce charts.
+- Association does not imply causation.
+- The complete public groceries dataset is not bundled.
+
+---
+
+# Recommended Enhancements
+
+## Semantic search
+
+1. Replace destructive initialization with create-if-missing behavior.
+2. Generate stable point IDs from URL and chunk index to prevent duplicates.
+3. Add retries and exponential backoff for API calls.
+4. Add sentence-aware or token-aware chunking.
+5. Add source-domain and URL payload filters.
+6. Add a local embedding backend.
+7. Add an `ask` command that performs retrieval and grounded answer generation.
+8. Add unit tests with mocked OpenAI and Qdrant clients.
+
+## Market basket analysis
+
+1. Add FP-Growth as an alternative for larger datasets.
+2. Add a converter for transaction-ID/item/quantity tables.
+3. Add item-frequency and rule-distribution charts.
+4. Add maximum itemset length and maximum rule count options.
+5. Add sparse transaction matrices for very wide datasets.
+6. Add rule filtering by confidence, leverage, conviction, and antecedent size.
+7. Add HTML or Markdown report generation.
+
+---
+
+# Publish to GitHub
+
+After extracting the prepared source archive:
 
 ```bash
 cd custom-search-engine
+git init
+git add .
+git commit -m "feat: add semantic search and market basket analytics"
 ```
 
-## 2. Create virtual environment
+Create an empty repository in your GitHub account, then connect and push it:
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
+git branch -M main
+git remote add origin git@github.com:<account>/<repository>.git
+git push -u origin main
 ```
 
-## 3. Fix `requirements.txt` encoding if needed
-
-The uploaded `requirements.txt` is UTF-16 little-endian. On Linux, convert it to UTF-8 before installing:
+HTTPS alternative:
 
 ```bash
-python3 - <<'PY'
-from pathlib import Path
-p = Path("requirements.txt")
-text = p.read_text(encoding="utf-16")
-p.write_text(text, encoding="utf-8")
-print("Converted requirements.txt to UTF-8")
-PY
-```
-
-## 4. Install dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-Linux note: `pywin32==312` is Windows-only. If installation fails on Linux, remove it from `requirements.txt` or guard it with a platform marker:
-
-```text
-pywin32==312; sys_platform == "win32"
-```
-
-## 5. Start Qdrant locally
-
-```bash
-docker run -p 6333:6333 -p 6334:6334 \
-  -v "$(pwd)/qdrant_storage:/qdrant/storage:z" \
-  qdrant/qdrant
-```
-
-## 6. Create `.env`
-
-```bash
-cat > .env <<'EOF_ENV'
-OPENAI_API_KEY=your_openai_api_key_here
-QDRANT_URL=http://localhost:6333
-EOF_ENV
+git remote add origin https://github.com/<account>/<repository>.git
+git push -u origin main
 ```
 
 ---
 
-## Usage
+# Attribution
 
-## Initialize Qdrant collection
+`market_basket_analysis.py` was adapted from the user-supplied notebook-style text titled **“Market Basket Analysis - Groceries Dataset”**, attributed in that material to **Khushee Kapoor**, last updated **20 December 2021**. The supplied prose and captured notebook outputs were refactored into an executable, reusable, and testable Python module.
 
-```bash
-python main.py init
-```
-
-Expected output:
-
-```text
-🚀 Initializing search engine...
-✅ Collection 'documents' created!
-```
-
-## Add a webpage
-
-```bash
-python main.py add "https://example.com"
-```
-
-Expected output:
-
-```text
-📥 Adding: https://example.com
-✅ Added <N> chunks
-```
-
-## Search indexed content
-
-```bash
-python main.py search "what is this page about?" --k 5
-```
-
-Expected output shape:
-
-```text
-🔍 Searching: 'what is this page about?'
-Result 1 (Score: 0.8123)
-Title: Example Domain
-URL: https://example.com
-Text: Example Domain This domain is for use in illustrative examples...
---------------------
-```
-
-## Show database statistics
-
-```bash
-python main.py stats
-```
-
-Expected output:
-
-```text
-📊 Database Statistics
-Collection: documents
-Documents: <point_count>
-Vector Size: 1536
-```
-
----
-
-## Configuration Reference
-
-| Setting           | Location             | Default                  | Meaning                                   |
-|-------------------|---------------------:|-------------------------:|-------------------------------------------|
-| `OPENAI_API_KEY`  | `.env`               | none                     | Required for embedding generation         |
-| `QDRANT_URL`      | `.env` / `config.py` | `http://localhost:6333`  | Qdrant server endpoint                    |
-| `CHUNK_SIZE`      | `config.py`          | `500`                    | Character length of each text chunk       |
-| `CHUNK_OVERLAP`   | `config.py`          | `50`                     | Character overlap between adjacent chunks |
-| `TOP_K`           | `config.py`          | `5`                      | Default number of search results          |
-| `EMBEDDING_MODEL` | `config.py`          | `text-embedding-3-small` | OpenAI embedding model                    |
-| `VECTOR_SIZE`     | `config.py`          | `1536`                   | Qdrant vector dimension                   |
-| `COLLECTION_NAME` | `config.py`          | `documents`              | Qdrant collection name                    |
-| `LLM_MODEL`       | `config.py`          | `gpt-4o-mini`            | Defined but not currently used            |
-
----
-
-## End-to-End Example
-
-```bash
-cd custom-search-engine
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-
-python3 - <<'PY'
-from pathlib import Path
-p = Path("requirements.txt")
-try:
-    text = p.read_text(encoding="utf-16")
-    p.write_text(text, encoding="utf-8")
-    print("Converted requirements.txt to UTF-8")
-except UnicodeError:
-    print("requirements.txt already appears to be UTF-8")
-PY
-
-pip install -r requirements.txt
-
-cat > .env <<'EOF_ENV'
-OPENAI_API_KEY=your_openai_api_key_here
-QDRANT_URL=http://localhost:6333
-EOF_ENV
-
-docker run -d --name qdrant-custom-search \
-  -p 6333:6333 -p 6334:6334 \
-  -v "$(pwd)/qdrant_storage:/qdrant/storage:z" \
-  qdrant/qdrant
-
-python main.py init
-python main.py add "https://example.com"
-python main.py search "example domain" --k 3
-python main.py stats
-```
-
----
-
-## Current Limitations
-
-1. **No answer generation yet**  
-   The app returns matching chunks but does not synthesize an answer using an LLM.
-
-2. **`init` is destructive**  
-   `VectorDB.create_collection()` uses `recreate_collection()`, which can erase existing indexed data.
-
-3. **Character-based chunking**  
-   `chunk_text()` may split words or sentences in the middle.
-
-4. **No deduplication**  
-   Adding the same URL multiple times inserts duplicate chunks with new UUIDs.
-
-5. **No crawler depth**  
-   The app only indexes a single URL at a time. It does not follow internal links.
-
-6. **No robots.txt or rate-limit handling**  
-   Production scraping should respect robots.txt, site terms, crawl delay, and rate limits.
-
-7. **No local embedding fallback**  
-   The current implementation depends on OpenAI embeddings.
-
-8. **Minimal error reporting**  
-   Functions print error strings and return `None`/`False`, but do not provide structured error codes.
-
-9. **No tests yet**  
-   The repository currently has no unit or integration tests.
-
-10. **Potential Linux dependency issue**  
-   `pywin32==312` is included in requirements but is Windows-specific.
-
----
-
-## Recommended Next Improvements
-
-## 1. Add non-destructive collection creation
-
-Instead of always recreating the collection, check if it exists first.
-
-```python
-def create_collection_if_missing(self, vector_size=1536):
-    collections = self.client.get_collections().collections
-    names = {c.name for c in collections}
-    if self.collection in names:
-        print(f"Collection '{self.collection}' already exists")
-        return True
-    self.client.create_collection(
-        collection_name=self.collection,
-        vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE)
-    )
-    return True
-```
-
-## 2. Add URL deduplication
-
-Store a stable ID derived from URL and chunk index:
-
-```python
-import hashlib
-point_id = hashlib.sha256(f"{url}:{chunk_index}".encode()).hexdigest()
-```
-
-This makes repeated indexing update the same point instead of creating duplicates.
-
-## 3. Add RAG answer generation
-
-New flow:
-
-```text
-User question
-  └── embed question
-  └── retrieve top K chunks from Qdrant
-  └── build context prompt
-  └── call LLM_MODEL
-  └── answer with source URLs
-```
-
-Potential command:
-
-```bash
-python main.py ask "What does this documentation say about installation?"
-```
-
-## 4. Add tests
-
-Suggested test layout:
-
-```text
-tests/
-├── test_chunk_text.py
-├── test_scraper.py
-├── test_vector_db.py
-└── test_cli.py
-```
-
-Example chunking checks:
-
-- chunk count is greater than zero for long input,
-- overlap is applied,
-- very short text is handled cleanly,
-- empty text returns no chunks.
-
-## 5. Add better project packaging
-
-Recommended future layout:
-
-```text
-custom-search-engine/
-├── custom_search_engine/
-│   ├── __init__.py
-│   ├── config.py
-│   ├── scraper.py
-│   ├── embedder.py
-│   ├── vector_db.py
-│   └── cli.py
-├── tests/
-├── README.md
-├── requirements.txt
-├── pyproject.toml
-└── .env.example
-```
-
----
-
-## Troubleshooting
-
-## `UnicodeDecodeError` or strange characters in `requirements.txt`
-
-Convert from UTF-16 to UTF-8:
-
-```bash
-python3 - <<'PY'
-from pathlib import Path
-p = Path("requirements.txt")
-text = p.read_text(encoding="utf-16")
-p.write_text(text, encoding="utf-8")
-PY
-```
-
-## `OpenAIError` or authentication failure
-
-Check `.env`:
-
-```bash
-cat .env
-```
-
-It must contain:
-
-```text
-OPENAI_API_KEY=your_openai_api_key_here
-```
-
-Then verify it loads:
-
-```bash
-python - <<'PY'
-from config import OPENAI_API_KEY
-print("key loaded:", bool(OPENAI_API_KEY))
-PY
-```
-
-## Qdrant connection failure
-
-Check Qdrant container:
-
-```bash
-docker ps | grep qdrant
-curl http://localhost:6333/healthz
-```
-
-Restart Qdrant:
-
-```bash
-docker start qdrant-custom-search
-```
-
-or run it again:
-
-```bash
-docker run -d --name qdrant-custom-search \
-  -p 6333:6333 -p 6334:6334 \
-  qdrant/qdrant
-```
-
-## Search returns no results
-
-Check:
-
-1. Did you run `python main.py init`?
-2. Did `python main.py add <url>` finish with `Added N chunks`?
-3. Does `python main.py stats` show points greater than zero?
-4. Is `OPENAI_API_KEY` valid?
-5. Is Qdrant running at the configured URL?
-
----
-
-## Security and Operational Notes
-
-- Do not commit `.env` or API keys.
-- `.gitignore` already excludes `.env`, `data/`, and `qdrant_storage/`.
-- Be careful when scraping external sites; respect terms of service and robots.txt.
-- Do not index private or sensitive pages unless you control the data and storage.
-- Qdrant is exposed on local ports `6333` and `6334`; restrict access in shared environments.
-
----
-
-## Summary
-
-This project is a clean starting point for a semantic search engine:
-
-```text
-URL → Scraper → Text Chunks → OpenAI Embeddings → Qdrant Vector DB → Semantic Search Results
-```
-
-The current implementation is suitable for a local proof of concept. The next major upgrade should be to add safer collection creation, better chunking, tests, deduplication, and an `ask` command that generates grounded answers from retrieved chunks.
+No dataset is redistributed by this repository.
